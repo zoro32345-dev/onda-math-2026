@@ -201,7 +201,7 @@
   <div class="page" id="p-school" data-i="4">
   <section class="card">
     <h2>학교별 변화 지도</h2>
-    <p class="sub"><b style="color:#1757ac">파란색</b>은 향상, <b style="color:#b3261e">붉은색</b>은 하락을 나타냅니다(불안은 감소를 향상으로 표시). 향상 폭이 큰 학교 순으로 정렬했습니다.</p>
+    <p class="sub"><b style="color:#1757ac">파란색</b>은 향상, <b style="color:#b3261e">붉은색</b>은 하락을 나타냅니다(불안은 감소를 향상으로 표시). 향상 폭이 큰 학교 순으로 정렬했고, 맨 아래 <b style="color:#7a5200">★ 노란 줄</b>은 비교 기준이 되는 전체평균입니다.</p>
     <div class="seg" id="seg2"></div>
     <div class="hm-wrap" id="heat"></div>
   </section>
@@ -347,24 +347,36 @@ function heatColor(v){ // v: improvement (+ good). diverging blue <-> red, gray 
 }
 function drawHeat(level){
   const el = document.getElementById("heat"); el.innerHTML = "";
-  const rows = Object.entries(DATA.schools).filter(([n, v]) => v.pre && v.post && (level === "전체" || (level === "초등학교" ? n.includes("초") : n.includes("중"))))
-    .map(([n, v]) => { const imp = AREAS.map(a => (a === "불안" ? -1 : 1) * (v.post[a] - v.pre[a])); return {n, v, imp, avg: imp.reduce((p, c) => p + c, 0)/4}; })
+  const imps = (pre, post) => { const imp = AREAS.map(a => (a === "불안" ? -1 : 1) * (post[a] - pre[a])); return {imp, avg: imp.reduce((p, c) => p + c, 0)/4}; };
+  const rows = Object.entries(DATA.schools).filter(([n, v]) => v.pre && v.post && !n.includes("전체") && (level === "전체" || n.endsWith(level)))
+    .map(([n, v]) => ({n, v, ...imps(v.pre, v.post)}))
     .sort((a, b) => b.avg - a.avg);
-  const W = 1060, cw = 150, lw = 200, rh = 30, H = 34 + rows.length*rh;
+  // 평균 줄: 화면 다른 곳과 같은 값(원자료 재계산)을 사용
+  const S = DATA.summary[level], A0 = AREAS[0];
+  const avgPre = {n: S[A0].npre}, avgPost = {n: S[A0].npost};
+  AREAS.forEach(a => { avgPre[a] = S[a].pre; avgPost[a] = S[a].post; });
+  const avgName = level === "전체" ? "수학온다학교 전체평균" : level === "초등학교" ? "초등학교 전체평균" : "중학교 전체평균";
+  const avgRow = {n: avgName, v: {pre: avgPre, post: avgPost}, ...imps(avgPre, avgPost), isAvg: true};
+  const W = 1060, cw = 150, lw = 200, rh = 30, gap = 18, H = 34 + rows.length*rh + gap + rh + 10;
   const svg = svgEl("svg", {viewBox:`0 0 ${W} ${H}`, width:"100%", style:`min-width:720px`}, el);
   [...AREAS, "평균 향상"].forEach((a, j) => svgEl("text", {x: lw + cw*j + cw/2, y:20, "text-anchor":"middle", "font-size":12.5, "font-weight":600, fill:"#5f6670"}, svg).textContent = a);
   svgEl("text", {x: lw + cw*5 + 14, y:20, "font-size":12.5, "font-weight":600, fill:"#5f6670"}, svg).textContent = "응답(사전→사후)";
-  rows.forEach((r, i) => {
-    const y = 30 + i*rh, short = r.n.replace("초등학교","초").replace("중학교","중").replace("광주수피아여자","광주수피아여");
-    svgEl("text", {x: lw-12, y: y+rh/2+3, "text-anchor":"end", "font-size":12.5, fill:"#191919"}, svg).textContent = `${i+1}. ${short}`;
+  const ay = 30 + rows.length*rh + gap;
+  // 구분선 + 평균 줄 배경 띠
+  svgEl("line", {x1: 8, x2: W-8, y1: ay - gap/2, y2: ay - gap/2, stroke:"#1b2a4a", "stroke-width":1.5, "stroke-dasharray":"5 4", opacity:.55}, svg);
+  svgEl("rect", {x: 4, y: ay - 4, width: W-8, height: rh + 8, rx: 8, fill:"#fff6d9", stroke:"#e0b84a", "stroke-width":1.5}, svg);
+  [...rows, avgRow].forEach((r, i) => {
+    const y = r.isAvg ? ay : 30 + i*rh, short = r.n.replace("초등학교","초").replace("중학교","중").replace("광주수피아여자","광주수피아여");
+    const lab = svgEl("text", {x: lw-12, y: y+rh/2+4, "text-anchor":"end", "font-size": r.isAvg ? 13.5 : 12.5, "font-weight": r.isAvg ? 800 : 400, fill: r.isAvg ? "#7a5200" : "#191919"}, svg);
+    lab.textContent = r.isAvg ? `★ ${r.n}` : `${i+1}. ${short}`;
     [...r.imp, r.avg].forEach((v, j) => {
       const fill = heatColor(v), dark = Math.abs(v) > 0.45;
-      const c = svgEl("rect", {x: lw + cw*j + 1, y: y+1, width: cw-2, height: rh-2, rx:4, fill, class:"pop", style:`animation-delay:${i*35 + j*60}ms`}, svg);
-      svgEl("text", {x: lw + cw*j + cw/2, y: y+rh/2+4, "text-anchor":"middle", "font-size":12, "font-weight": j === 4 ? 700 : 500, fill: dark ? "#fff" : "#191919", "pointer-events":"none"}, svg).textContent = sgn(v);
+      const c = svgEl("rect", {x: lw + cw*j + 1, y: y+1, width: cw-2, height: rh-2, rx:4, fill, class:"pop", style:`animation-delay:${i*35 + j*60}ms`, ...(r.isAvg ? {stroke:"#1b2a4a", "stroke-width":1.5} : {})}, svg);
+      svgEl("text", {x: lw + cw*j + cw/2, y: y+rh/2+4, "text-anchor":"middle", "font-size": r.isAvg ? 13 : 12, "font-weight": (j === 4 || r.isAvg) ? 800 : 500, fill: dark ? "#fff" : "#191919", "pointer-events":"none"}, svg).textContent = sgn(v);
       const a = AREAS[j];
       bindTip(c, j < 4 ? `<b>${r.n} · ${a}</b><br>사전 ${f2(r.v.pre[a])} → 사후 ${f2(r.v.post[a])}${a === "불안" ? "<br>(불안은 낮아질수록 좋음)" : ""}` : `<b>${r.n}</b><br>4개 영역 평균 향상 ${sgn(v)}`);
     });
-    svgEl("text", {x: lw + cw*5 + 14, y: y+rh/2+4, "font-size":12, fill:"#5f6670"}, svg).textContent = `${r.v.pre.n}명 → ${r.v.post.n}명`;
+    svgEl("text", {x: lw + cw*5 + 14, y: y+rh/2+4, "font-size":12, "font-weight": r.isAvg ? 700 : 400, fill: r.isAvg ? "#7a5200" : "#5f6670"}, svg).textContent = `${r.v.pre.n.toLocaleString()}명 → ${r.v.post.n.toLocaleString()}명`;
   });
 }
 (function(){
@@ -481,7 +493,7 @@ function playRadar(){
 (function(){
   const pts = Object.entries(DATA.schools).filter(([n, v]) => v.pre && v.post && !n.includes("전체")).map(([n, v]) => {
     const comp = o => (o["흥미"] + o["자신감"] + (6 - o["불안"]) + o["가치인식"]) / 4;
-    return {n, lvl: n.includes("초") ? "초" : "중", x: comp(v.pre), y: comp(v.post) - comp(v.pre), pre: v.pre, post: v.post};
+    return {n, lvl: n.endsWith("초등학교") ? "초" : "중", x: comp(v.pre), y: comp(v.post) - comp(v.pre), pre: v.pre, post: v.post};
   });
   const mx = pts.reduce((p, c) => p + c.x, 0)/pts.length, my = pts.reduce((p, c) => p + c.y, 0)/pts.length;
   const b = pts.reduce((p, c) => p + (c.x-mx)*(c.y-my), 0) / pts.reduce((p, c) => p + (c.x-mx)**2, 0), a0 = my - b*mx;
